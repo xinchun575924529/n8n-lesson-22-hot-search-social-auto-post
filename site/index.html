@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>n8n 实战课 22：热搜话题 + AI 多社媒自动发帖（修复版）</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #0f1b2d; color: #e8eef7; line-height: 1.7; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 48px 24px 80px; }
+  .badge { display: inline-block; background: #b45309; color: #fff; font-size: 13px; padding: 4px 14px; border-radius: 999px; letter-spacing: 1px; }
+  h1 { font-size: 34px; margin: 18px 0 10px; line-height: 1.35; }
+  .sub { color: #93a7c4; font-size: 16px; margin-bottom: 32px; }
+  .card { background: #16263f; border: 1px solid #24405f; border-radius: 14px; padding: 24px 28px; margin-bottom: 22px; }
+  .card h2 { font-size: 20px; color: #fbbf24; margin-bottom: 12px; }
+  .card ul, .card ol { padding-left: 22px; }
+  .card li { margin: 6px 0; }
+  .flow { background: #0b1524; border-radius: 10px; padding: 18px 20px; font-family: Consolas, monospace; font-size: 14px; color: #9fe6a0; white-space: pre-wrap; }
+  .pill { display: inline-block; background: #0b1524; border: 1px solid #2c4a70; border-radius: 8px; padding: 2px 10px; font-size: 13px; color: #ffd479; margin: 2px 4px 2px 0; }
+  .kpis { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 22px; }
+  .kpi { flex: 1; min-width: 140px; background: #16263f; border: 1px solid #24405f; border-radius: 12px; padding: 16px; text-align: center; }
+  .kpi b { display: block; font-size: 26px; color: #fbbf24; }
+  .kpi span { font-size: 13px; color: #93a7c4; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border: 1px solid #24405f; padding: 8px 10px; text-align: left; }
+  th { background: #0b1524; color: #fbbf24; }
+  .pit { background:#0b1524; border-left:4px solid #ef4444; border-radius:8px; padding:14px 16px; margin:10px 0; font-size:14px; }
+  .pit b { color:#fca5a5; }
+  .cta { text-align:center; background:#052e16; border:1px solid #16a34a; border-radius:14px; padding:26px 24px; margin-bottom:22px; }
+  .cta .code { display:inline-block; background:#16a34a; color:#fff; font-size:22px; font-weight:700; padding:8px 26px; border-radius:10px; margin:10px 0; letter-spacing:2px; }
+  .foot { color: #5c7292; font-size: 13px; margin-top: 36px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- 90008-WP4 零基础运行指路 -->
+<div style="margin:0 0 24px;padding:22px 24px;background:#fff;border:1px solid #e5e7eb;border-radius:12px">
+  <div style="font-size:18px;font-weight:700;border-left:4px solid #ff6d5a;padding-left:10px;margin-bottom:6px">三分钟跑起来：三条路任选</div>
+  <p style="color:#6b7280;font-size:13px;margin:6px 0 16px">手机用户、没有服务器也能用 n8n，先选一条路把环境跑起来，再跟着下面正文逐段学。本课还需要准备：<strong style="color:#1c1e21">一个 DeepSeek Key（全链单次成本不到 5 分钱）</strong>。</p>
+  <div style="display:flex;gap:14px;flex-wrap:wrap">
+    <div style="flex:1;min-width:220px;border:1px solid #e5e7eb;border-radius:10px;padding:16px 18px;background:#fafafa">
+      <div style="font-size:15px;font-weight:700;margin-bottom:6px">🖥️ ① 自己电脑跑 · 免费</div>
+      <div style="font-size:13px;color:#374151;line-height:1.7">装个 Docker Desktop 一键起 n8n 2.33.3，适合有电脑、能常开机的人。<br><a href="https://docs.n8n.io/hosting/installation/docker/" style="color:#ff6d5a;font-weight:600" target="_blank" rel="noopener">→ n8n 官方安装指南（docs.n8n.io）</a></div>
+    </div>
+    <div style="flex:1;min-width:220px;border:1px solid #e5e7eb;border-radius:10px;padding:16px 18px;background:#fafafa">
+      <div style="font-size:15px;font-weight:700;margin-bottom:6px">☁️ ② n8n Cloud 试用 · 零安装</div>
+      <div style="font-size:13px;color:#374151;line-height:1.7">浏览器打开即用，手机也能操作，官方自带免费试用额度，注册就能导入本课模板。<br><a href="https://n8n.io/cloud/" style="color:#ff6d5a;font-weight:600" target="_blank" rel="noopener">→ 开 n8n Cloud 免费试用</a></div>
+    </div>
+    <div style="flex:1;min-width:220px;border:1px solid #ff6d5a;border-radius:10px;padding:16px 18px;background:#fff7f5">
+      <div style="font-size:15px;font-weight:700;margin-bottom:6px">🛠️ ③ ¥99 远程全托管 · 最省心</div>
+      <div style="font-size:13px;color:#374151;line-height:1.7">不会装、没服务器就选这个：工程师远程帮你把本课工作流装好调通，飞书群交付（单课×1次，≤60分钟）。<br><a href="https://n8nbox.cn/cashier?item=svc-remote-deploy-01" style="color:#ff6d5a;font-weight:700" target="_blank" rel="noopener">→ 立即购买远程部署</a></div>
+    </div>
+  </div>
+</div>
+
+  <span class="badge">n8n 实战课 22</span>
+  <h1>热搜话题 + AI 多社媒自动发帖<br>把 13 万人收藏的「半成品」修成生产线</h1>
+  <p class="sub">官方模板 #4352 · 修复版 20 节点 · 三关实测全绿 · 三坑实录 · 100% 免费中文栈</p>
+
+  <div class="kpis">
+    <div class="kpi"><b>20</b><span>修复版节点</span></div>
+    <div class="kpi"><b>26/26</b><span>单元断言全过</span></div>
+    <div class="kpi"><b>3 坑</b><span>真跑复现全录</span></div>
+    <div class="kpi"><b>0 元</b><span>免费栈跑通</span></div>
+  </div>
+
+  <div class="card">
+    <h2>这是什么</h2>
+    <p>中文自媒体日更刚需流水线：每天 6 点/18 点自动抓<b>微博/头条官方热榜</b> → DeepSeek 选题并一次产出<b>微博、小红书、LinkedIn</b> 三版文案 → <b>人工审核门</b>等你点头 → 回执落盘、台账幂等记账。原版模板 13 万浏览却只有 LinkedIn 真接线——本课把 10 条缺陷逐条修成可导入的生产级工作流。</p>
+  </div>
+
+  <div class="card">
+    <h2>全链路</h2>
+    <div class="flow">定时触发(6:00/18:00) → 拉取中文热榜(官方榜,223ms)
+  → 解析兜底(rising优先→top补齐→去重→fail-loud)
+  → DeepSeek 选题二创(一次调用出三平台文案)
+  → 防空帖双闸(MALFORMED/EMPTY) → 人工审核门(待审落盘)
+  → 三平台分发(微博/小红书/LinkedIn)
+  → 回执原子写(防竞态) → 台账幂等(同日合行/跨天留史)</div>
+  </div>
+
+  <div class="card">
+    <h2>三坑剧透（课程核心）</h2>
+    <div class="pit"><b>坑① 凭证缺失三件套</b>：X 挂假凭证、Facebook 连凭证块都没有，启用即「Credential does not exist」链断。修法：凭证未齐用 mock 替身保链路。</div>
+    <div class="pit"><b>坑② 换源即断链</b>：原版硬索引 rising[0]/rising[1]，榜单一少直接 TypeError 裸抛。修法：兜底+去重+语义化报错 HOTSEARCH_PARSE_UNDERFLOW，排障从靠猜变看一眼。</div>
+    <div class="pit"><b>坑③ 异步竞态静默丢行</b>：双执行并发写共享文件，两边都 success，文件却只剩 1 行。修法：原子锁串行化，对跑实测 naive 丢行 / locked 双行齐全。</div>
+  </div>
+
+  <div class="card">
+    <h2>课程大纲</h2>
+    <ol>
+      <li><b>节点拆解</b>：修复版 14 功能节点逐一吃透 + 与原版 12 节点对照</li>
+      <li><b>免费栈替代</b>：SerpAPI/Perplexity/OpenAI → 官方热榜 + DeepSeek 映射全表</li>
+      <li><b>三坑实录</b>：凭证缺失 / 断链 / 异步竞态，复现→错误特征→修法三段式</li>
+      <li><b>部署指南</b>：n8n 2.33.3 + NODE_FUNCTION_ALLOW_BUILTIN + 审核门每日运营手册</li>
+      <li><b>修复版改造说明</b>：10 缺陷逐条「原状→修法→证据出处」</li>
+      <li><b>4 道练习</b>：解析兜底 / 凭证 mock / 竞态加锁 / 台账幂等（含验收点）</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <h2>免费替身链</h2>
+    <table>
+      <tr><th>模板节点</th><th>付费/海外原版</th><th>免费替身（实测）</th></tr>
+      <tr><td>热搜源</td><td>SerpAPI（250次/月，US 英文榜）</td><td>微博/头条官方榜（免 key，223ms）+ DailyHot 自建兜底</td></tr>
+      <tr><td>选题+成文</td><td>GPT-3.5 + Perplexity sonar-pro</td><td>DeepSeek deepseek-chat（单次 &lt;0.05 元）</td></tr>
+      <tr><td>台账</td><td>Google Sheets</td><td>本地 JSON 幂等台账</td></tr>
+      <tr><td>分发</td><td>LinkedIn/X/Facebook</td><td>mock 回执 + 人工审核门</td></tr>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>验证结论</h2>
+    <p><span class="pill">A 单元级 26/26</span><span class="pill">B mock 全链 4 场景 PASS</span><span class="pill">C 免费真跑 4/4</span></p>
+    <p style="margin-top:10px">真拉微博官方榜 52 条（223ms）→ DeepSeek 真生成（505 tokens）→ 台账真写：同日重跑 updated 合行不重复、换头条榜 append 留史；竞态对跑 naive 丢 1 行 / locked 双行齐全。全部断言脚本随包附赠可复跑。</p>
+  </div>
+
+  <div class="cta">
+    <h2 style="color:#4ade80;margin-bottom:8px">课程入口：暗号领取</h2>
+    <p style="font-size:15px">修复版 workflow.json + 5 篇文档 + 4 道练习 + 三关产物，全套打包。</p>
+    <p style="font-size:15px;margin-top:6px">在任意一条课程视频的评论区扣：</p>
+    <div class="code">【热搜】</div>
+    <p style="font-size:13px;color:#86efac">哨兵自动把课程入口发你 · 部署不想折腾？¥99 远程全托管（见页底）</p>
+  </div>
+
+  <p class="foot">n8n 实战课 · 工厂流水线出品 · 模板 #4352 · AI 生成内容请按平台规则标注，全自动直发有封号风险，本课强制人工审核门</p>
+</div>
+
+<!-- 90008 远程部署服务钩子 -->
+<div style="max-width:820px;margin:28px auto;padding:18px 22px;border:1px solid #16a34a;border-radius:14px;background:#052e16;color:#e5e7eb;font-size:15px;line-height:1.7;font-family:system-ui,sans-serif">
+🛠️ <strong>远程部署服务 ¥99</strong>｜不想自己折腾环境？工程师 ToDesk/向日葵 远程帮你把本课工作流装好调通（单课×1次，≤60分钟）。<br>
+<a href="https://n8nbox.cn/cashier?item=svc-remote-deploy-01" style="color:#4ade80;font-weight:bold">→ 立即购买部署服务</a>
+</div></body>
+</html>
