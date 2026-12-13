@@ -1,0 +1,450 @@
+{
+  "id": "Lesson22-4352-fixed",
+  "name": "4352-热搜社媒多平台分发_课程修复版(中文热搜+DeepSeek+审核门)",
+  "nodes": [
+    {
+      "id": "定时触发",
+      "name": "定时触发_每日两更",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1200,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            },
+            {
+              "triggerAtHour": 18
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "拉取中文热榜_60s 真实",
+      "name": "拉取中文热榜_60s 真实",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -980,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst EP = String(ptr.endpoint || 'weibo').toLowerCase();\n\n// [L2-C 真跑] 官方直采中文热榜(聚合站 60s.viki.moe/vercel 本机全断已弃用)\n// 指针/场景 endpoint 参数化: weibo=微博官方榜 data.realtime[].word ; toutiao=头条官方榜 data[].Title\n// 两端均 HTTP 200 实测可通(2026-12-12 调度探明); 原始返回前2条样例落盘 DIR/raw-hot-sample.json 供报告引用\nconst UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';\nconst SRCS = {\n  weibo: {\n    url: 'https://weibo.com/ajax/side/hotSearch',\n    headers: { 'User-Agent': UA, 'Referer': 'https://weibo.com/' },\n    pickRaw: (b) => (b && b.data && Array.isArray(b.data.realtime)) ? b.data.realtime : null,\n    norm: (x) => ({ title: String(x.word || '').trim(), hot_value: Number(x.num || x.raw_hot || 0), label: x.label_name || '' }),\n    keep: (x, n) => n.title && !x.is_ad\n  },\n  toutiao: {\n    url: 'https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc',\n    headers: { 'User-Agent': UA, 'Referer': 'https://www.toutiao.com/' },\n    pickRaw: (b) => (b && Array.isArray(b.data)) ? b.data : null,\n    norm: (x) => ({ title: String(x.Title || '').trim(), hot_value: parseInt(x.HotValue, 10) || 0, label: x.LabelDesc || '' }),\n    keep: (x, n) => !!n.title\n  }\n};\nconst src = SRCS[EP];\nif (!src) throw new Error('HOTSEARCH_SOURCE_UNKNOWN: ' + EP + ' (weibo|toutiao)');\n\nconst t0 = Date.now();\nlet body;\ntry {\n  body = await this.helpers.httpRequest({\n    method: 'GET', url: src.url, timeout: 60000, json: true, headers: src.headers\n  });\n} catch (e) {\n  throw new Error('HOTSEARCH_SOURCE_UNREACHABLE: ' + EP + ' ' + src.url + ' :: ' + (e.message || e));\n}\nconst latencyMs = Date.now() - t0;\n\nconst arr = src.pickRaw(body);\nif (!arr) {\n  throw new Error('HOTSEARCH_SOURCE_MALFORMED: ' + EP + ' data missing :: ' + JSON.stringify(body).slice(0, 300));\n}\nconst data = [];\nfor (const raw of arr) { const n = src.norm(raw); if (src.keep(raw, n)) data.push(n); }\nif (!data.length) {\n  throw new Error('HOTSEARCH_SOURCE_EMPTY: ' + EP + ' parsed 0 items :: ' + JSON.stringify(arr).slice(0, 300));\n}\n\n// 归一化成 60s 兼容形态(下游\"热搜解析与去重_修复版\"只认 data[].title/hot_value, 不动下游)\nconst res = { code: 200, name: EP + '-official', data };\nconst sample = {\n  endpoint: EP, endpointUrl: src.url, fetchedAt: new Date().toISOString(), latencyMs,\n  statusOk: true, name: res.name, total: data.length,\n  first2raw: arr.slice(0, 2), first2normalized: data.slice(0, 2)\n};\nfs.writeFileSync(DIR + '/raw-hot-sample.json', JSON.stringify(sample, null, 2));\nfs.writeFileSync(DIR + '/raw-hot-full.json', JSON.stringify(body, null, 2));\nreturn [{ json: {\n  source: res, _scenario: ptr.scenario, _parser: 'fixed',\n  _mockds: false, _race: null, _dir: ptr.dir, _runTag: ptr.run_tag || '',\n  _endpoint: EP, _endpointUrl: src.url, _latencyMs: latencyMs\n} }];\n"
+      }
+    },
+    {
+      "id": "热搜解析与去重_修复版",
+      "name": "热搜解析与去重_修复版",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -740,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\nconst j = $input.first().json;\nconst raw = j.source;\n\nif (j._parser === 'original') {\n  // 【坑2·数据断链 复现】原模板 Set 表达式直接吃 60s 结构: related_queries 不存在 → 硬索引 undefined 抛错\n  const mt = { 'most-trending': {\n    '#1': { query: raw.related_queries.rising[0].query, score: raw.related_queries.rising[0].extracted_value },\n    '#2': { query: raw.related_queries.rising[1].query, score: raw.related_queries.rising[1].extracted_value } } };\n  return [{ json: Object.assign({}, j, mt) }];\n}\n\n// 适配层: 60s 榜单 → 统一 related_queries 中间格式 (rising=热度前2的唯一话题样例, top=全榜按热度降序)\nconst top = [...raw.data].sort((a, b) => (b.hot_value || 0) - (a.hot_value || 0))\n  .map(e => ({ query: String(e.title || '').trim(), extracted_value: e.hot_value || 0 }));\nconst seenR = new Set(); const rising = [];\nfor (const e of top) { if (!e.query) continue; const k = norm(e.query); if (seenR.has(k)) continue; seenR.add(k); if (rising.length < 2) rising.push(e); }\nconst adapted = { related_queries: { rising, top } };\n\n// === A 阶段修复版函数原样上链 (l2a-unit-tests.js collectUnique/fixedPickTwo) ===\nfunction collectUnique(input) {\n  const rq = (input && typeof input === 'object') ? (input.related_queries || {}) : {};\n  const ris = Array.isArray(rq.rising) ? rq.rising : [];\n  const topRaw = Array.isArray(rq.top) ? rq.top : [];\n  const topS = [...topRaw].sort((a, b) => (b.extracted_value || 0) - (a.extracted_value || 0));\n  const seen = new Set(); const out = [];\n  for (const src of [...ris, ...topS]) {\n    if (!src || !src.query) continue;\n    const k = norm(src.query);\n    if (seen.has(k)) continue;\n    seen.add(k);\n    out.push({ query: String(src.query).trim(), score: (src.extracted_value != null ? src.extracted_value : null) });\n  }\n  return out;\n}\nfunction fixedPickTwo(input) {\n  const rq = (input && typeof input === 'object') ? (input.related_queries || {}) : {};\n  const rLen = Array.isArray(rq.rising) ? rq.rising.length : 0;\n  const tLen = Array.isArray(rq.top) ? rq.top.length : 0;\n  const u = collectUnique(input);\n  if (u.length < 2) {\n    throw new Error('HOTSEARCH_PARSE_UNDERFLOW: unique trending topics=' + u.length + ' (<2) from related_queries (rising=' + rLen + ', top=' + tLen + ')');\n  }\n  return { 'most-trending': { '#1': u[0], '#2': u[1] } };\n}\nconst uniq = collectUnique(adapted);\nconst mt = fixedPickTwo(adapted)['most-trending'];\nreturn [{ json: Object.assign({}, j, {\n  'most-trending': mt, adapted: adapted,\n  parse_meta: { mode: 'fixed-60s-adapter', rising: rising.length, top: top.length, unique: uniq.length }\n}) }];\n"
+      }
+    },
+    {
+      "id": "高搜关键词过滤_降级版",
+      "name": "高搜关键词过滤_降级版",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -500,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\n// 原模板死代码段的防御版; >30 语义承接(hot_value 大部分>30, 阈值取 1000000 模拟『百万热度高热词』)\nconst j = $input.first().json;\nfunction safeFilter(input, threshold) {\n  const rq = (input && typeof input === 'object') ? (input.related_queries || {}) : {};\n  const top = Array.isArray(rq.top) ? rq.top : [];\n  const filtered = top.filter(i => i && typeof i.extracted_value === 'number' && i.extracted_value > threshold);\n  return { result: filtered.map(i => i.query).join(', ') };\n}\nconst f = safeFilter(j.adapted, 1000000);\nreturn [{ json: Object.assign({}, j, { keywordsHot: f.result }) }];\n"
+      }
+    },
+    {
+      "id": "DeepSeek选题二创_deepseek-chat",
+      "name": "DeepSeek选题二创_deepseek-chat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -260,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\nconst j = $input.first().json;\nconst k1 = j['most-trending']['#1'].query, k2 = j['most-trending']['#2'].query;\nif (j._mockds) {\n  return [{ json: Object.assign({}, j, { ds: {\n    _mock: true, topic: k1,\n    weibo: '【mock成文】' + k1 + ' 引发热议。随手记一笔观察，天气转冷大家注意添衣。#热点观察#',\n    xiaohongshu: '【mock成文】今天刷到「' + k1 + '」真的感触很深🔥 和大家聊聊我的三点心得：1) 先关心身边人 2) 信息要看权威来源 3) 别盲目跟风。#生活记录 #热点',\n    linkedin: '[mock draft] \"' + k1 + '\" is trending in China. A good reminder that timely, locally relevant content drives engagement when crafted with care and verified context.',\n    model: 'mock-ds-off' } }) }];\n}\n// DeepSeek key 运行时读密钥文件, 禁明文进工作流; 仅 deepseek-chat; 单次低耗调用\n// [课程版] DeepSeek key 读取两条路(禁明文写进工作流):\n// ① 环境变量 DEEPSEEK_API_KEY(推荐, n8n 启动时注入) ② 本地 deepseek-key.json {\"apiKey\":\"sk-...\"} 放在 n8n 工作目录\nlet key = '';\ntry { key = (typeof $env !== 'undefined' && $env.DEEPSEEK_API_KEY) ? $env.DEEPSEEK_API_KEY : ''; } catch (e) { key = ''; }\nif (!key) key = JSON.parse(fs.readFileSync('./deepseek-key.json', 'utf8')).apiKey;\nconst sys = '你是中文社媒二创编辑。严格只输出 JSON：{\"topic\":\"...\",\"weibo\":\"...\",\"xiaohongshu\":\"...\",\"linkedin\":\"...\"}。规则：topic 必须是给定候选之一，原样照抄；weibo≤120字带1个话题标签；xiaohongshu 80-200字，带适量emoji；linkedin 用英文写60-100词；不得捏造具体数据与出处，不输出 markdown 围栏。';\nconst user = '今日热搜候选两条：\\n#1: ' + k1 + '\\n#2: ' + k2 + '\\n选热度与传播价值更高的一条作为 topic，并围绕它为微博/小红书/LinkedIn 各写一条原创二创帖。';\nconst res = await this.helpers.httpRequest({\n  method: 'POST', url: 'https://api.deepseek.com/chat/completions',\n  headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },\n  body: { model: 'deepseek-chat', temperature: 0, max_tokens: 900,\n          response_format: { type: 'json_object' },\n          messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] },\n  json: true, timeout: 110000\n});\nconst content = res && res.choices && res.choices[0] && res.choices[0].message && res.choices[0].message.content;\nif (typeof content !== 'string') throw new Error('LLM_RESPONSE_MALFORMED: choices[0].message.content missing');\nif (!content.trim()) throw new Error('LLM_RESPONSE_EMPTY: content is blank');\nlet ds;\ntry { ds = JSON.parse(content); } catch (e) { throw new Error('LLM_RESPONSE_MALFORMED: not JSON :: ' + e.message); }\nds.model = 'deepseek-chat';\nds.usage = res.usage || null;\nreturn [{ json: Object.assign({}, j, { ds }) }];\n"
+      }
+    },
+    {
+      "id": "提取校验_防空帖",
+      "name": "提取校验_防空帖",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\nconst j = $input.first().json;\nconst ds = j.ds || {};\nconst k1 = norm(j['most-trending']['#1'].query), k2 = norm(j['most-trending']['#2'].query);\nconst t = norm(ds.topic || '');\nif (t !== k1 && t !== k2) throw new Error('LLM_TOPIC_MISMATCH: ds.topic 不在候选内 :: ' + JSON.stringify(ds.topic));\nfor (const p of ['weibo', 'xiaohongshu', 'linkedin']) {\n  if (typeof ds[p] !== 'string') throw new Error('LLM_RESPONSE_MALFORMED: ' + p + ' not string');\n  if (ds[p].trim().length < 15) throw new Error('LLM_RESPONSE_EMPTY: ' + p + ' too short (<15 chars), 防空帖发布');\n}\nreturn [{ json: Object.assign({}, j, { posts: { weibo: ds.weibo, xiaohongshu: ds.xiaohongshu, linkedin: ds.linkedin }, topic: ds.topic }) }];\n"
+      }
+    },
+    {
+      "id": "人工审核门_待审落盘",
+      "name": "人工审核门_待审落盘",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\nconst j = $input.first().json;\nconst rid = (j._runTag || 'run') + '-' + Date.now().toString(36);\nconst rows = jread(DIR + '/pending-review.json', []);\nrows.push({ reviewId: 'rev-' + rid, scenario: j._scenario, topic: j.topic,\n  candidates: ['#1=' + j['most-trending']['#1'].query, '#2=' + j['most-trending']['#2'].query], posts: j.posts,\n  status: 'PENDING_REVIEW', gate: '人工审核门-L2B(先落盘,真发通道单独立项)', submittedAt: new Date().toISOString() });\nfs.writeFileSync(DIR + '/pending-review.json', JSON.stringify(rows, null, 2));\nreturn [{ json: Object.assign({}, j, { runId: rid, review: { status: 'PENDING_REVIEW', file: 'pending-review.json', rows: rows.length } }) }];\n"
+      }
+    },
+    {
+      "id": "mock分发_微博",
+      "name": "mock分发_微博",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        140
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\n// [MOCK] 替身: 微博发帖 官方发帖节点(L2-B 全部 mock 出口, 不触任何真实平台)\nconst j = $input.first().json;\nconst text = j.posts.weibo;\nconst receipt = { platform: 'weibo', resId: 'mock-weibo-' + j.runId, status: 'MOCK_ACCEPTED', chars: text.length, at: new Date().toISOString() };\nreturn [{ json: Object.assign({}, j, Object.fromEntries([['receipt_' + 'weibo', receipt]])) }];\n"
+      }
+    },
+    {
+      "id": "mock分发_小红书",
+      "name": "mock分发_小红书",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\n// [MOCK] 替身: 小红书图文发布 官方发帖节点(L2-B 全部 mock 出口, 不触任何真实平台)\nconst j = $input.first().json;\nconst text = j.posts.xiaohongshu;\nconst receipt = { platform: 'xiaohongshu', resId: 'mock-xiaohongshu-' + j.runId, status: 'MOCK_ACCEPTED', chars: text.length, at: new Date().toISOString() };\nreturn [{ json: Object.assign({}, j, Object.fromEntries([['receipt_' + 'xiaohongshu', receipt]])) }];\n"
+      }
+    },
+    {
+      "id": "mock分发_LinkedIn",
+      "name": "mock分发_LinkedIn",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\n// [MOCK] 替身: LinkedIn1 官方发帖节点(L2-B 全部 mock 出口, 不触任何真实平台)\nconst j = $input.first().json;\nconst text = j.posts.linkedin;\nconst receipt = { platform: 'linkedin', resId: 'mock-linkedin-' + j.runId, status: 'MOCK_ACCEPTED', chars: text.length, at: new Date().toISOString() };\nreturn [{ json: Object.assign({}, j, Object.fromEntries([['receipt_' + 'linkedin', receipt]])) }];\n"
+      }
+    },
+    {
+      "id": "合并AB",
+      "name": "合并回执AB",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        780,
+        190
+      ],
+      "parameters": {
+        "mode": "append"
+      }
+    },
+    {
+      "id": "合并ABC",
+      "name": "合并回执ABC",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        260
+      ],
+      "parameters": {
+        "mode": "append"
+      }
+    },
+    {
+      "id": "回执汇总落盘_原子写",
+      "name": "回执汇总落盘_原子写",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\nconst items = $input.all();\nconst base = items[0].json;\nconst receipts = [];\nfor (const it of items) {\n  for (const key of Object.keys(it.json)) if (key.startsWith('receipt_')) receipts.push(it.json[key]);\n}\nreceipts.sort((a, b) => a.platform < b.platform ? -1 : 1);\nconst j = base;\nif (j._race === 'naive' || j._race === 'locked') {\n  // 【坑3·异步竞态】跨执行共享文件的读-改-写\n  const f = SHARED + '/receipts-shared.json';\n  // 会合屏障: 等两个并发执行都到达, 竞态窗口确定性拉满(教学演示用)\n  fs.writeFileSync(SHARED + '/arrive-' + j._runTag + '.flag', '1');\n  const t1 = Date.now();\n  while (true) {\n    const flags = fs.readdirSync(SHARED).filter(x => x.startsWith('arrive-'));\n    if (flags.length >= 2 || Date.now() - t1 > 45000) break;\n    busyWait(50);\n  }\n  busyWait(800);\n  if (j._race === 'naive') {\n    const rows = jread(f, []);\n    busyWait(1500); // 拉宽竞态窗口: 两个并发执行都在此读到对方写入前的旧快照\n    rows.push({ runTag: j._runTag, receipts: receipts, at: new Date().toISOString() });\n    fs.writeFileSync(f, JSON.stringify(rows, null, 2)); // 后写者覆盖先写者 → 静默丢行\n  } else {\n    const lock = f + '.lock';\n    const t0 = Date.now();\n    while (true) {\n      try { fs.closeSync(fs.openSync(lock, 'wx')); break; }  // 原子持锁\n      catch (e) { if (Date.now() - t0 > 60000) throw new Error('RACE_LOCK_TIMEOUT'); busyWait(47); }\n    }\n    try {\n      const rows = jread(f, []);\n      rows.push({ runTag: j._runTag, receipts: receipts, at: new Date().toISOString() });\n      fs.writeFileSync(f, JSON.stringify(rows, null, 2));\n    } finally { fs.unlinkSync(lock); }\n  }\n  return [{ json: Object.assign({}, j, { receiptsWritten: receipts.length, raceMode: j._race }) }];\n}\nfs.writeFileSync(DIR + '/receipts.json', JSON.stringify(receipts, null, 2));\nreturn [{ json: Object.assign({}, j, { receiptsWritten: receipts.length, receiptsFile: 'receipts.json' }) }];\n"
+      }
+    },
+    {
+      "id": "台账真写_幂等",
+      "name": "台账真写_幂等",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const fs = require('fs');\n// [课程版] 配置内联: DIR = 本地数据目录(待审队列/回执/台账均落在这里)——可改成任意绝对路径\n// endpoint: 'weibo'(微博官方榜) 或 'toutiao'(头条官方榜); shared_dir/scenario/run_tag 为 L2 测试遗留字段, 保留兼容\nconst ptr = { dir: './4352-data', shared_dir: null, endpoint: 'weibo', scenario: 'manual', run_tag: '' };\nconst DIR = ptr.dir;\nconst SHARED = ptr.shared_dir || null;\nfunction jread(p, dflt) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { return dflt; } }\nfunction busyWait(ms) { const t = Date.now(); while (Date.now() - t < ms) {} }\nfunction norm(q) { return String(q).trim().toLowerCase().replace(/\\s+/g, ' '); }\n\nconst j = $input.first().json;\nfunction ledgerDayOf(iso) { return String(iso).slice(0, 10); }\nfunction readLedger(file) {\n  if (!fs.existsSync(file)) return [];\n  const rawS = fs.readFileSync(file, 'utf8');\n  try { const arr = JSON.parse(rawS); if (!Array.isArray(arr)) throw new Error('not an array'); return arr; }\n  catch (e) { fs.writeFileSync(file + '.corrupt.bak', rawS); fs.writeFileSync(file, '[]'); return []; }\n}\nfunction appendPublishLog(file, entry) {\n  const rows = readLedger(file);\n  const k = norm(entry.topic); const day = ledgerDayOf(entry.datePosted);\n  const hit = rows.find(r => norm(r.Topic) === k && ledgerDayOf(r['Date Posted']) === day);\n  if (hit) {\n    hit.Status = entry.status; hit['AI Output'] = entry.aiOutput; hit['Date Posted'] = entry.datePosted;\n    fs.writeFileSync(file, JSON.stringify(rows, null, 2));\n    return { action: 'updated', rows: rows.length };\n  }\n  rows.push({ 'Topic': String(entry.topic).trim(), 'Status': entry.status, 'AI Output': entry.aiOutput, 'Date Posted': entry.datePosted });\n  fs.writeFileSync(file, JSON.stringify(rows, null, 2));\n  return { action: 'appended', rows: rows.length };\n}\nconst lg = appendPublishLog(DIR + '/publish-log.json', {\n  topic: j.topic, status: 'MockPosted',\n  aiOutput: j.posts.weibo + ' ||xhs:' + j.posts.xiaohongshu.slice(0, 30) + '… ||li:' + j.posts.linkedin.slice(0, 40) + '…',\n  datePosted: new Date().toISOString() });\nfs.writeFileSync(DIR + '/run-meta.json', JSON.stringify({\n  runId: j.runId, scenario: j._scenario, runTag: j._runTag || null, parser: j._parser, mockDs: j._mockds,\n  topic: j.topic, receipts: j.receiptsWritten, ledgerAction: lg.action, ledgerRows: lg.rows,\n  dsModel: (j.ds && j.ds.model) || null, dsUsage: (j.ds && j.ds.usage) || null,\n  finishedAt: new Date().toISOString() }, null, 2));\nreturn [{ json: { runId: j.runId, scenario: j._scenario, topic: j.topic, review: j.review,\n  receiptsWritten: j.receiptsWritten, ledgerAction: lg.action, ledgerRows: lg.rows, done: true } }];\n"
+      }
+    },
+    {
+      "id": "便签-热搜源",
+      "name": "便签-热搜源",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1400,
+        80
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 240,
+        "content": "## ① 拉中文热榜\n\nwb / tt 官方榜直采(60s 聚合站已弃用)。\n换源 =换 schema: 适配层在链首内归一化为 {title,hot_value} 形态, 下游零改动。\n聚合源兜底: 自建 DailyHotApi(55+ 平台, npm 一键)。"
+      }
+    },
+    {
+      "id": "便签-解析兜底",
+      "name": "便签-解析兜底",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -880,
+        80
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 240,
+        "content": "## ② 解析兜底+去重(修复原坑)\n\n原版硬索引 rising[0][1] — 不足两条直接抛错断链。\n修复: rising 优先 → top 降序兜底 → trim+小写去重 → 不足 2 条抛 HOTSEARCH_PARSE_UNDERFLOW(fail-loud)。"
+      }
+    },
+    {
+      "id": "便签-AI二创",
+      "name": "便签-AI二创",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        80
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 240,
+        "content": "## ③ DeepSeek 选题+三平台二创\n\n替代原版 GPT-3.5 + Perplexity 双付费调用。\n单次调用输出 topic + 微博/小红书/LinkedIn 三帖; 高搜过滤段保留(原版它是死代码)。"
+      }
+    },
+    {
+      "id": "便签-防空帖",
+      "name": "便签-防空帖",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        80
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 240,
+        "content": "## ④ 提取校验_防空帖\n\ntopic ∈ 候选、三帖均 ≥15 字, 否则 fail-loud。\nLLM 结构缺失 → LLM_RESPONSE_MALFORMED; 空白 → LLM_RESPONSE_EMPTY。\n原版无此闸 = 空帖直发风险。"
+      }
+    },
+    {
+      "id": "便签-审核门",
+      "name": "便签-审核门",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        560,
+        80
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 240,
+        "content": "## ⑤ 人工审核门(核心改造)\n\n原版全自动直发 = 封号风险。修复版先落盘 pending-review.json(PENDING_REVIEW), 人工过目再放行。\n分发出口本课为 mock; 真发通道单独立项。"
+      }
+    },
+    {
+      "id": "便签-台账",
+      "name": "便签-台账",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        80
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 260,
+        "content": "## ⑥ 台账幂等(修复覆盖丢史)\n\npublish-log.json: 幂等键 = 归一化 topic + 同日。\n同日重试 update 合行(调度重跑安全); 跨天 append 留史 — 修复原版 Sheets appendOrUpdate 覆盖丢史坑。\n回执并发写用 wx 原子锁, naive RMW 会静默丢行。"
+      }
+    }
+  ],
+  "connections": {
+    "拉取中文热榜_60s 真实": {
+      "main": [
+        [
+          {
+            "node": "热搜解析与去重_修复版",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "热搜解析与去重_修复版": {
+      "main": [
+        [
+          {
+            "node": "高搜关键词过滤_降级版",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "高搜关键词过滤_降级版": {
+      "main": [
+        [
+          {
+            "node": "DeepSeek选题二创_deepseek-chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek选题二创_deepseek-chat": {
+      "main": [
+        [
+          {
+            "node": "提取校验_防空帖",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "提取校验_防空帖": {
+      "main": [
+        [
+          {
+            "node": "人工审核门_待审落盘",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "人工审核门_待审落盘": {
+      "main": [
+        [
+          {
+            "node": "mock分发_微博",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "mock分发_小红书",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "mock分发_LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mock分发_微博": {
+      "main": [
+        [
+          {
+            "node": "合并回执AB",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mock分发_小红书": {
+      "main": [
+        [
+          {
+            "node": "合并回执AB",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "合并回执AB": {
+      "main": [
+        [
+          {
+            "node": "合并回执ABC",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "mock分发_LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "合并回执ABC",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "合并回执ABC": {
+      "main": [
+        [
+          {
+            "node": "回执汇总落盘_原子写",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "回执汇总落盘_原子写": {
+      "main": [
+        [
+          {
+            "node": "台账真写_幂等",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "定时触发_每日两更": {
+      "main": [
+        [
+          {
+            "node": "拉取中文热榜_60s 真实",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "lesson22-4352"
+  },
+  "active": false
+}
